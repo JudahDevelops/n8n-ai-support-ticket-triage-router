@@ -1,0 +1,395 @@
+{
+  "name": "AI Support Ticket Triage & Router",
+  "active": false,
+  "nodes": [
+    {
+      "id": "83ffded6-adc3-47ce-8bef-f70645609744",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [250, 300],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "support-ticket",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "support-ticket"
+    },
+    {
+      "id": "0bb4305f-304a-4dc6-996a-f06c9fb0a404",
+      "name": "Set Ticket Fields",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [470, 300],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            { "id": "1", "name": "ticket_id", "value": "=TKT-{{ $now.toFormat('yyyyMMdd') }}-{{ Math.random().toString(36).substring(2,8).toUpperCase() }}", "type": "string" },
+            { "id": "2", "name": "subject", "value": "={{ $json.subject }}", "type": "string" },
+            { "id": "3", "name": "body", "value": "={{ $json.body }}", "type": "string" },
+            { "id": "4", "name": "email", "value": "={{ $json.email }}", "type": "string" },
+            { "id": "5", "name": "source", "value": "={{ $json.source || 'web_form' }}", "type": "string" },
+            { "id": "6", "name": "received_at", "value": "={{ $now.toISO() }}", "type": "string" }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "2ba11c35-fc3a-46ff-a2fb-fc6ed8781aec",
+      "name": "AI Ticket Classifier",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [690, 300],
+      "parameters": {
+        "promptType": "define",
+        "text": "You are a support ticket classifier for a business. Analyze the ticket below and classify it.\n\nRules:\n- category: \"billing\" (payments, invoices, refunds, pricing), \"technical\" (bugs, errors, how-to, integrations), \"sales\" (new purchase, upgrade, demo request, partnership), \"spam\" (irrelevant, phishing, automated junk)\n- priority: 1 (critical - system down, data loss, security), 2 (high - blocking issue, angry customer), 3 (medium - non-blocking issue), 4 (low - question, minor request)\n- sentiment: \"frustrated\" (angry, upset, threatening), \"neutral\" (factual, no strong emotion), \"happy\" (positive, thankful)\n- language: detect the primary language of the ticket\n- suggested_response: write a brief, professional acknowledgement (2-3 sentences) appropriate to the category and sentiment\n\nTicket Subject: {{ $json.subject }}\nTicket Body: {{ $json.body }}\nFrom: {{ $json.email }}\nSource: {{ $json.source }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "976f6353-70df-49c8-8a30-ffb482604350",
+      "name": "DeepSeek Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatDeepSeek",
+      "typeVersion": 1,
+      "position": [690, 500],
+      "parameters": {},
+      "credentials": {
+        "deepSeekApi": { "id": "CRED_PLACEHOLDER", "name": "DeepSeek" }
+      }
+    },
+    {
+      "id": "5e54d72b-bc81-40f0-9a5a-2861d109274b",
+      "name": "Structured Output Parser",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.2,
+      "position": [890, 500],
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\"type\":\"object\",\"properties\":{\"category\":{\"type\":\"string\",\"enum\":[\"billing\",\"technical\",\"sales\",\"spam\"]},\"priority\":{\"type\":\"number\",\"minimum\":1,\"maximum\":4},\"sentiment\":{\"type\":\"string\",\"enum\":[\"frustrated\",\"neutral\",\"happy\"]},\"language\":{\"type\":\"string\"},\"suggested_response\":{\"type\":\"string\"}},\"required\":[\"category\",\"priority\",\"sentiment\",\"language\",\"suggested_response\"]}"
+      }
+    },
+    {
+      "id": "d2422988-0abf-48de-b1bd-1e187884200a",
+      "name": "Route by Category",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [910, 300],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "outputKey": "billing",
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+                "conditions": [
+                  {
+                    "id": "cond-billing",
+                    "leftValue": "={{ $json.category }}",
+                    "rightValue": "billing",
+                    "operator": { "type": "string", "operation": "equals" }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "outputKey": "technical",
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+                "conditions": [
+                  {
+                    "id": "cond-technical",
+                    "leftValue": "={{ $json.category }}",
+                    "rightValue": "technical",
+                    "operator": { "type": "string", "operation": "equals" }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "outputKey": "sales",
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+                "conditions": [
+                  {
+                    "id": "cond-sales",
+                    "leftValue": "={{ $json.category }}",
+                    "rightValue": "sales",
+                    "operator": { "type": "string", "operation": "equals" }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "outputKey": "spam",
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+                "conditions": [
+                  {
+                    "id": "cond-spam",
+                    "leftValue": "={{ $json.category }}",
+                    "rightValue": "spam",
+                    "operator": { "type": "string", "operation": "equals" }
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f457da49-82ae-4b7c-9aab-56b49819cd99",
+      "name": "Log Ticket",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.4,
+      "position": [1130, 200],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "append",
+        "documentId": { "__rl": true, "value": "SPREADSHEET_ID", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "Tickets", "mode": "name" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "ticket_id": "={{ $('Set Ticket Fields').item.json.ticket_id }}",
+            "subject": "={{ $('Set Ticket Fields').item.json.subject }}",
+            "email": "={{ $('Set Ticket Fields').item.json.email }}",
+            "source": "={{ $('Set Ticket Fields').item.json.source }}",
+            "category": "={{ $json.category }}",
+            "priority": "={{ $json.priority }}",
+            "sentiment": "={{ $json.sentiment }}",
+            "language": "={{ $json.language }}",
+            "suggested_response": "={{ $json.suggested_response }}",
+            "received_at": "={{ $('Set Ticket Fields').item.json.received_at }}",
+            "status": "open"
+          }
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": { "id": "CRED_PLACEHOLDER", "name": "Google Sheets" }
+      }
+    },
+    {
+      "id": "75fa78bf-dffa-4626-9b13-7b154f657b81",
+      "name": "Log Sales Lead",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.4,
+      "position": [1130, 500],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "append",
+        "documentId": { "__rl": true, "value": "SPREADSHEET_ID", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "Tickets", "mode": "name" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "ticket_id": "={{ $('Set Ticket Fields').item.json.ticket_id }}",
+            "subject": "={{ $('Set Ticket Fields').item.json.subject }}",
+            "email": "={{ $('Set Ticket Fields').item.json.email }}",
+            "source": "={{ $('Set Ticket Fields').item.json.source }}",
+            "category": "={{ $json.category }}",
+            "priority": "={{ $json.priority }}",
+            "sentiment": "={{ $json.sentiment }}",
+            "language": "={{ $json.language }}",
+            "suggested_response": "={{ $json.suggested_response }}",
+            "received_at": "={{ $('Set Ticket Fields').item.json.received_at }}",
+            "status": "open",
+            "routed_to": "hubspot"
+          }
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": { "id": "CRED_PLACEHOLDER", "name": "Google Sheets" }
+      }
+    },
+    {
+      "id": "b1bd3821-a541-49c5-93a0-057c17ace428",
+      "name": "Send Auto-Reply",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2,
+      "position": [1350, 200],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $('Set Ticket Fields').item.json.email }}",
+        "subject": "=Re: {{ $('Set Ticket Fields').item.json.subject }} [{{ $('Set Ticket Fields').item.json.ticket_id }}]",
+        "message": "={{ $('AI Ticket Classifier').item.json.output.suggested_response }}",
+        "options": {}
+      },
+      "credentials": {
+        "gmailOAuth2": { "id": "CRED_PLACEHOLDER", "name": "Gmail" }
+      }
+    },
+    {
+      "id": "b9cf0223-a97d-4fdc-9de4-595456ac0fc7",
+      "name": "Check Priority",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1570, 200],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+          "conditions": [
+            {
+              "id": "cond-priority",
+              "leftValue": "={{ $('AI Ticket Classifier').item.json.output.priority }}",
+              "rightValue": 2,
+              "operator": { "type": "number", "operation": "lte" }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "677dce43-a9da-4496-9192-12b9d4834e4b",
+      "name": "Slack Urgent Alert",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2,
+      "position": [1790, 100],
+      "parameters": {
+        "resource": "message",
+        "operation": "post",
+        "select": "channel",
+        "channelId": { "__rl": true, "value": "#support-urgent", "mode": "name" },
+        "text": "=:rotating_light: *Priority {{ $('AI Ticket Classifier').item.json.output.priority }} Support Ticket*\n\n*Ticket:* {{ $('Set Ticket Fields').item.json.ticket_id }}\n*Subject:* {{ $('Set Ticket Fields').item.json.subject }}\n*From:* {{ $('Set Ticket Fields').item.json.email }}\n*Category:* {{ $('AI Ticket Classifier').item.json.output.category }}\n*Sentiment:* {{ $('AI Ticket Classifier').item.json.output.sentiment }}\n*Priority:* P{{ $('AI Ticket Classifier').item.json.output.priority }}",
+        "otherOptions": { "mrkdwn": true }
+      },
+      "credentials": {
+        "slackApi": { "id": "CRED_PLACEHOLDER", "name": "Slack" }
+      }
+    },
+    {
+      "id": "dd331a8b-b2f6-4066-84e2-2fbaa875a101",
+      "name": "Respond (Support)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [2010, 200],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ticket_id: $('Set Ticket Fields').item.json.ticket_id, category: $('AI Ticket Classifier').item.json.output.category, priority: $('AI Ticket Classifier').item.json.output.priority, sentiment: $('AI Ticket Classifier').item.json.output.sentiment, status: 'received', message: 'Ticket routed to support team' }) }}",
+        "options": { "responseCode": 200 }
+      }
+    },
+    {
+      "id": "aed710c7-1b44-403a-bc6b-aef613d8e82e",
+      "name": "Create HubSpot Deal",
+      "type": "n8n-nodes-base.hubspot",
+      "typeVersion": 2,
+      "position": [1350, 500],
+      "parameters": {
+        "resource": "deal",
+        "operation": "create",
+        "name": "={{ $('Set Ticket Fields').item.json.subject }}",
+        "additionalFields": {
+          "description": "=Inbound sales inquiry from {{ $('Set Ticket Fields').item.json.email }}\n\nTicket ID: {{ $('Set Ticket Fields').item.json.ticket_id }}\nSource: {{ $('Set Ticket Fields').item.json.source }}\n\n{{ $('Set Ticket Fields').item.json.body }}"
+        }
+      },
+      "credentials": {
+        "hubspotAppToken": { "id": "CRED_PLACEHOLDER", "name": "HubSpot" }
+      }
+    },
+    {
+      "id": "1423ca6f-afba-41de-991b-9e8c5b1a6b41",
+      "name": "Respond (Sales)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1570, 500],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ticket_id: $('Set Ticket Fields').item.json.ticket_id, category: 'sales', priority: $('AI Ticket Classifier').item.json.output.priority, sentiment: $('AI Ticket Classifier').item.json.output.sentiment, status: 'received', message: 'Sales inquiry routed to HubSpot' }) }}",
+        "options": { "responseCode": 200 }
+      }
+    },
+    {
+      "id": "fdb29e0c-678c-4523-ad46-d8c2e3af5cfa",
+      "name": "Respond (Spam)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1130, 700],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ticket_id: $('Set Ticket Fields').item.json.ticket_id, category: 'spam', status: 'discarded', message: 'Ticket classified as spam and discarded' }) }}",
+        "options": { "responseCode": 200 }
+      }
+    },
+    {
+      "id": "f63adc40-e243-41d7-b029-a1094ce8c437",
+      "name": "Stop (Spam)",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [1130, 850],
+      "parameters": {
+        "errorMessage": "Spam ticket discarded"
+      }
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [[{ "node": "Set Ticket Fields", "type": "main", "index": 0 }]]
+    },
+    "Set Ticket Fields": {
+      "main": [[{ "node": "AI Ticket Classifier", "type": "main", "index": 0 }]]
+    },
+    "AI Ticket Classifier": {
+      "main": [[{ "node": "Route by Category", "type": "main", "index": 0 }]]
+    },
+    "DeepSeek Chat Model": {
+      "ai_languageModel": [[{ "node": "AI Ticket Classifier", "type": "ai_languageModel", "index": 0 }]]
+    },
+    "Structured Output Parser": {
+      "ai_outputParser": [[{ "node": "AI Ticket Classifier", "type": "ai_outputParser", "index": 0 }]]
+    },
+    "Route by Category": {
+      "main": [
+        [{ "node": "Log Ticket", "type": "main", "index": 0 }],
+        [{ "node": "Log Ticket", "type": "main", "index": 0 }],
+        [{ "node": "Log Sales Lead", "type": "main", "index": 0 }],
+        [{ "node": "Respond (Spam)", "type": "main", "index": 0 }]
+      ]
+    },
+    "Log Ticket": {
+      "main": [[{ "node": "Send Auto-Reply", "type": "main", "index": 0 }]]
+    },
+    "Send Auto-Reply": {
+      "main": [[{ "node": "Check Priority", "type": "main", "index": 0 }]]
+    },
+    "Check Priority": {
+      "main": [
+        [{ "node": "Slack Urgent Alert", "type": "main", "index": 0 }],
+        [{ "node": "Respond (Support)", "type": "main", "index": 0 }]
+      ]
+    },
+    "Slack Urgent Alert": {
+      "main": [[{ "node": "Respond (Support)", "type": "main", "index": 0 }]]
+    },
+    "Log Sales Lead": {
+      "main": [[{ "node": "Create HubSpot Deal", "type": "main", "index": 0 }]]
+    },
+    "Create HubSpot Deal": {
+      "main": [[{ "node": "Respond (Sales)", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Africa/Lagos",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": true
+  },
+  "staticData": null,
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "versionId": ""
+}
